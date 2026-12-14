@@ -9,10 +9,10 @@
 ![SHAP](https://img.shields.io/badge/SHAP-explainable-FF0D57?style=for-the-badge)
 ![Streamlit](https://img.shields.io/badge/Streamlit-demo-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)
 
-![ROC-AUC](https://img.shields.io/badge/ROC--AUC-0.938-success?style=flat-square)
-![PR-AUC](https://img.shields.io/badge/PR--AUC-0.629_(18×_baseline)-success?style=flat-square)
-![Recall](https://img.shields.io/badge/fraud_caught-75.1%25-blue?style=flat-square)
-![FPR](https://img.shields.io/badge/false_positive_rate-5.1%25-blue?style=flat-square)
+![ROC-AUC](https://img.shields.io/badge/ROC--AUC-0.890-success?style=flat-square)
+![PR-AUC](https://img.shields.io/badge/PR--AUC-0.453_(13×_baseline)-success?style=flat-square)
+![Recall](https://img.shields.io/badge/fraud_caught-68.8%25-blue?style=flat-square)
+![FPR](https://img.shields.io/badge/false_positive_rate-9.7%25-blue?style=flat-square)
 ![Dataset](https://img.shields.io/badge/IEEE--CIS-590k_transactions-20BEFF?style=flat-square&logo=kaggle&logoColor=white)
 
 </div>
@@ -29,12 +29,16 @@ It combines **rule-based detection** with **explainable gradient boosting**. Eve
 
 | Metric | Value |
 |--------|-------|
-| ROC-AUC | **0.938** |
-| PR-AUC | **0.629** (18× above random baseline) |
-| Fraud caught @ threshold 0.63 | 75.1% |
-| False positive rate @ threshold 0.63 | 5.1% |
-| Training set size | 472,432 transactions |
-| Test set size | 118,108 transactions |
+| ROC-AUC | **0.890** |
+| PR-AUC | **0.453** (13× above random baseline) |
+| Fraud caught @ threshold 0.47 | 68.8% |
+| False positive rate @ threshold 0.47 | 9.7% |
+| Training set (oldest 60%) | 354,324 transactions |
+| Validation set (next 20%) | 118,108 transactions |
+| Test set (newest 20%) | 118,108 transactions |
+
+> [!NOTE]
+> **These scores replace earlier, higher ones.** The first version reported a ROC-AUC of 0.938 and a PR-AUC of 0.629 on a random split, which let the model train on transactions from the same period it was tested on. The split is now by time, features only use data available at that point, and the threshold is chosen on validation data. One feature had also been computed from the fraud labels of the test rows. Removing it made almost no difference; splitting by time did.
 
 <table>
   <tr>
@@ -51,7 +55,7 @@ flowchart TD
 
   P1["<b>Phase 1 · EDA</b><br/>01_eda.ipynb<br/>class imbalance · missing values · time patterns · amounts"]
   P2["<b>Phase 2 · Feature engineering</b><br/>02_features.ipynb<br/>velocity · amount z-scores · email risk · card history · graph signals"]
-  P3["<b>Phase 3 · Baseline models</b><br/>03_baseline_models.ipynb<br/>LogReg 0.21 · RF 0.60 · XGBoost ★ 0.63 (PR-AUC)"]
+  P3["<b>Phase 3 · Baseline models</b><br/>03_baseline_models.ipynb<br/>LogReg 0.19 · RF 0.44 · XGBoost ★ 0.45 (PR-AUC)"]
   P4["<b>Phase 4 · XAI + rules</b><br/>04_advanced_models.ipynb<br/>SHAP TreeExplainer · hybrid rule engine · threshold tuning"]
   P5["<b>Phase 5 · Streamlit app</b><br/>src/app.py<br/>live scoring · per-transaction SHAP · interactive threshold"]
 
@@ -74,15 +78,13 @@ flowchart TD
 | **Amount anomaly** | `log_amount` | Handles right-skewed distributions |
 | | `amt_zscore_product` | Standard deviations from the product-type baseline |
 | | `is_round_amount` | Fraudsters test cards with round numbers ($100, $500) |
-| **Velocity** *(core AML signal)* | `card1_day_count` | Transactions per card in a rolling window |
+| **Velocity** *(core AML signal)* | `card1_day_count` | Transactions on this card so far |
 | | `card1_time_since_last` | Hours since the previous transaction on this card |
 | | `card1_rapid_fire` | Flag: < 10 min between transactions |
 | **Identity risk** | `R_email_highrisk`, `P_email_highrisk` | Recipient / purchaser using disposable or free webmail |
 | | `email_domain_match` | Purchaser and recipient domain mismatch |
 | | `missing_count` | Number of missing key identity fields |
 | **Card history** | `is_new_card` | First-ever use of this card |
-| | `card1_total_txns` | Lifetime transaction count |
-| | `card_type_fraud_rate` | Historical fraud rate by card network |
 
 </details>
 
@@ -90,16 +92,17 @@ flowchart TD
 
 | Model | ROC-AUC | PR-AUC | Notes |
 |-------|---------|--------|-------|
-| Logistic Regression | 0.830 | 0.214 | Linear, misses complex patterns |
-| Random Forest | 0.920 | 0.597 | Strong but slow at inference |
-| **XGBoost ★** | **0.938** | **0.629** | Champion, best PR-AUC |
+| Logistic Regression | 0.808 | 0.187 | Linear, misses complex patterns |
+| Random Forest | 0.874 | 0.439 | Strong but slow at inference |
+| LightGBM | 0.877 | 0.455 | About equal to XGBoost on PR-AUC |
+| **XGBoost ★** | **0.890** | **0.453** | Best ROC-AUC, used in the app |
 
 > [!IMPORTANT]
 > **Why PR-AUC over ROC-AUC.** With 96.5% of transactions legitimate, a model that always predicts "not fraud" scores 96.5% accuracy, and ROC-AUC is optimistic on data this imbalanced. PR-AUC measures the precision/recall trade-off directly, which is what drives the cost of false positives on fraud-analyst workload.
 
 **Class imbalance handling**
-- `scale_pos_weight` in XGBoost weights fraud cases by 27×
-- Stratified train/test split keeps the 3.5% fraud rate in both sets
+- `scale_pos_weight` in XGBoost weights fraud cases by 29×
+- Split by time, with a fraud rate of 3.4% to 3.9% in each part
 - Threshold tuning to meet business constraints (catch rate vs FPR)
 
 ## Explainability (SHAP)
@@ -116,16 +119,20 @@ Every decision is explained per transaction with SHAP (SHapley Additive exPlanat
 **Why was this transaction flagged?**
 
 ```diff
-  Base fraud rate:  3.5%   (E[f(x)] = 0.035)
+  Base value:       0.05   (log-odds, E[f(x)])
 
-+ C14 = 0            +0.67   No prior transaction history on card
-+ C13 = 0            +0.56   No historical footprint
-+ R_email_highrisk   +0.53   Recipient using high-risk email domain
-+ C11 = 3            +0.20   Unusual count pattern
-- missing_count      -0.30   Fewer missing fields (reduces suspicion)
++ C8 = 5                     +0.46
++ amt_zscore_product = 2.5   +0.40   Amount far above the average for this product type
++ R_email_highrisk = 1       +0.30   Recipient uses a common webmail domain
+- C13 = 18                   -0.36
+- D1 = 179                   -0.35
+- card5 = 166                -0.24
+  ... 66 smaller contributions
 
-  Final fraud score: 0.9066  →  FLAGGED
+  Final fraud score: 0.70  →  FLAGGED (threshold 0.47)
 ```
+
+The dataset's publisher does not say what the `C`, `D` and `card` columns mean.
 
 In AML compliance this transparency is a legal requirement: investigators must be able to justify every flagged transaction to regulators.
 
@@ -152,16 +159,16 @@ flowchart LR
 
 ## Business impact
 
-At the chosen threshold of 0.63:
+At a threshold of 0.47, chosen on validation data to catch 75% of fraud:
 
 | Metric | Value | Business meaning |
 |--------|-------|-----------------|
-| Fraud caught | 75.1% | 3 in 4 fraud cases detected |
-| False positive rate | 5.1% | 5 legitimate customers flagged per 100 |
-| Precision | 34.7% | 1 in 3 alerts is real fraud |
-| Alerts generated | ~7,400 | Manageable analyst workload |
+| Fraud caught | 68.8% | About 7 in 10 fraud cases detected |
+| False positive rate | 9.7% | About 10 legitimate transactions flagged per 100 |
+| Precision | 20.2% | 1 in 5 alerts is real fraud |
+| Alerts generated | 13,860 | Out of 118,108 test transactions |
 
-**Threshold flexibility.** The interactive demo shows how moving the threshold shifts the operating point, from aggressive (91% fraud caught, 22% FPR) to conservative (56% caught, 1.2% FPR). Real AML teams set it from analyst capacity and regulatory requirements.
+**Threshold flexibility.** The interactive demo shows how moving the threshold shifts the operating point, from aggressive (82% fraud caught, 20% FPR at 0.30) to conservative (41% caught, 1.4% FPR at 0.80). Real AML teams set it from analyst capacity and regulatory requirements.
 
 ## Run it
 
@@ -237,7 +244,8 @@ Fraud_detection/
 │   └── shap_explainer_xgb.pkl
 │
 ├── src/
-│   └── app.py                   ← Streamlit demo application
+│   ├── app.py                   ← Streamlit demo application
+│   └── split.py                 ← Time split and preprocessing
 │
 ├── reports/                     ← Generated plots and visualizations
 │

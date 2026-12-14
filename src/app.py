@@ -3,10 +3,13 @@ import pandas as pd
 import numpy as np
 import joblib
 import shap
+import json
 import os
 import matplotlib.pyplot as plt
 import matplotlib
 matplotlib.use('Agg')  
+
+from split import prepare
 
 st.set_page_config(
     page_title="Fraud Detection System",
@@ -15,6 +18,7 @@ st.set_page_config(
 )
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+METRICS = json.load(open(os.path.join(ROOT, 'reports', 'metrics.json')))
 
 @st.cache_resource
 def load_models():
@@ -28,11 +32,7 @@ model, explainer = load_models()
 def load_sample_data():
     df   = pd.read_parquet(os.path.join(ROOT, 'data', 'processed', '04_champion_predictions.parquet'))
     slim = pd.read_parquet(os.path.join(ROOT, 'data', 'processed', '02_features.parquet'))
-    DROP = ['TransactionID', 'isFraud', 'TransactionDT']
-    X = slim.drop(columns=DROP)
-    for col in X.select_dtypes(exclude=['number']).columns:
-        X[col] = pd.Categorical(X[col]).codes.astype('int16')
-    X = X.fillna(X.median(numeric_only=True))
+    X = prepare(slim)[0]
     return X, df
 
 X_all, preds = load_sample_data()
@@ -40,7 +40,7 @@ X_all, preds = load_sample_data()
 st.title("🔍 Fraud Detection System")
 st.markdown(
     "**AML Transaction Monitoring** — XGBoost + SHAP Explainability  \n"
-    "Trained on IEEE-CIS dataset · 590,540 transactions · PR-AUC: 0.629"
+    f"IEEE-CIS dataset · 590,540 transactions · PR-AUC: {METRICS['pr_auc']:.3f}"
 )
 st.divider()
 
@@ -49,7 +49,7 @@ st.sidebar.header("⚙️ Model Controls")
 threshold = st.sidebar.slider(
     "Decision threshold",
     min_value=0.01, max_value=0.99,
-    value=0.63, step=0.01,
+    value=METRICS['threshold'], step=0.01,
     help="Lower = catch more fraud but more false positives"
 )
 
@@ -166,9 +166,9 @@ st.subheader("📈 Model performance overview")
 
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("Model",       "XGBoost")
-c2.metric("ROC-AUC",     "0.938")
-c3.metric("PR-AUC",      "0.629")
-c4.metric("Training set","472,432 txns")
+c2.metric("ROC-AUC",     f"{METRICS['roc_auc']:.3f}")
+c3.metric("PR-AUC",      f"{METRICS['pr_auc']:.3f}")
+c4.metric("Training set",f"{METRICS['train_rows']:,} txns")
 
 from sklearn.metrics import precision_recall_curve
 precision, recall, _ = precision_recall_curve(y_true, y_prob)
